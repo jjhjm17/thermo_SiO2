@@ -15,7 +15,11 @@ After getting the header, check the last line and see if it is valid, that is, i
 
 --neb-lmp-dir   : for reading lammps output
 --neb-grace-xyz: read xyz file for GRACE NEB, read free energy, plot. (Only one of --neb-lmp-dir or --neb-grace-xyz are needed.)
+
 --dft-dir : DFT folder
+--dft-cfg : DFT energies in the mlip cfg format (read using read_sil)
+            (Only one of --dft-dir or --dft-cfg can be used.)
+
 --single-point-syn-mtp a.cfg : mlip cfg file of single point energies of syn-MTP.
             use thermo_SiO2.io.read_sil to get energies. 
 --single-point-eq-mtp a.cfg : mlip cfg file of single point energies of eq-MTP.
@@ -34,6 +38,12 @@ DFT energy: TOTEN of the last ionic step of each ``<dft-dir>/*/OUTCAR``, read by
 (format 'vasp-out') as ``free_energy`` (the force-consistent energy).
 The OUTCAR folders are sorted by name (calc/0000, calc/0001, ...), and folder i is
 compared with NEB image i. The number of OUTCARs must equal the number of NEB images.
+
+--dft-cfg: an MLIP cfg file with the DFT energies of the NEB images (same order, same
+  number of images), read with read_sil using --atom-symbols. The cfg Energy (usually
+  the VASP TOTEN) is stored as ``energy``, so it is read with get_potential_energy()
+  (force_consistent=True would fail). Only one of --dft-dir / --dft-cfg may be given;
+  without either, --dft-dir uses its default.
 
 --neb-grace-xyz: an extxyz file with all NEB images (e.g. neb_b_climb.xyz from run_neb.py).
   Energy per image: header ``free_energy=`` (read via ASE as the force-consistent energy).
@@ -54,8 +64,9 @@ An MTP column pair appears only if its option is given.
 stdout: forward barrier (max - first) and reaction energy (last - first) of every curve.
 
 neb_DFT.xyz: extxyz with the same ASE Atoms objects the DFT energies come from (one
-  per OUTCAR, same order). It stores TOTEN as ``free_energy`` and energy(sigma->0) as
-  ``energy``; forces and stress are included.
+  per OUTCAR or cfg, same order). From OUTCARs it stores TOTEN as ``free_energy`` and
+  energy(sigma->0) as ``energy``; from a cfg it stores the cfg Energy as ``energy``.
+  Forces and stress are included when available.
 """
 
 from __future__ import annotations
@@ -182,6 +193,16 @@ def read_dft_images(dft_dir: Path) -> list[Atoms]:
     return [read(outcar, index=-1, format="vasp-out") for outcar in outcars]
 
 
+def read_dft_cfg(cfg_file: Path, atom_symbols: str) -> tuple[list[Atoms], list[float]]:
+    """Read DFT images and energies from an MLIP cfg file.
+
+    The cfg Energy is stored as ``energy`` (not ``free_energy``), so no force_consistent.
+    """
+    images = read_sil(cfg_file, atom_symbols=atom_symbols)
+    energies = [float(atoms.get_potential_energy()) for atoms in images]
+    return images, energies
+
+
 def plot_profile(
     distances: list[float], neb_energies: list[float], dft_energies: list[float], output: Path,
     neb_label: str = "LAMMPS NEB (r2SCAN-D4 syn-MTP)",
@@ -233,8 +254,11 @@ def main() -> None:
                             help="directory containing log.lammps* files (default: %(default)s)")
     neb_source.add_argument("--neb-grace-xyz", type=Path, default=None,
                             help="extxyz file with all GRACE NEB images; uses free_energy")
-    parser.add_argument("--dft-dir", type=Path, default=DEFAULT_DFT_DIR,
-                        help="directory containing ./*/OUTCAR files (default: %(default)s)")
+    dft_source = parser.add_mutually_exclusive_group()
+    dft_source.add_argument("--dft-dir", type=Path, default=DEFAULT_DFT_DIR,
+                            help="directory containing ./*/OUTCAR files (default: %(default)s)")
+    dft_source.add_argument("--dft-cfg", type=Path, default=None,
+                            help="MLIP cfg file with DFT energies of the NEB images (read with read_sil)")
     parser.add_argument("--single-point-syn-mtp", type=Path, default=None,
                         help="MLIP cfg file with syn-MTP single-point energies of the NEB images")
     parser.add_argument("--single-point-eq-mtp", type=Path, default=None,
@@ -251,9 +275,13 @@ def main() -> None:
     else:
         distances, energies = read_profile(args.neb_lmp_dir)
         neb_label = "LAMMPS NEB (r2SCAN-D4 syn-MTP)"
-    dft_images = read_dft_images(args.dft_dir)
-    # TOTEN (free energy), as in the mlip cfg.
-    dft_energies = [float(atoms.get_potential_energy(force_consistent=True)) for atoms in dft_images]
+    if args.dft_cfg is not None:
+        dft_images, dft_energies = read_dft_cfg(args.dft_cfg, args.atom_symbols)
+    else:
+        dft_images = read_dft_images(args.dft_dir)
+        # TOTEN (free energy), as in the mlip cfg.
+        dft_energies = [float(atoms.get_potential_energy(force_consistent=True))
+                        for atoms in dft_images]
     print(f'{dft_energies =}')
     write(DFT_XYZ_NAME, dft_images, format="extxyz")
     print(f"Wrote {DFT_XYZ_NAME} ({len(dft_images)} images)")

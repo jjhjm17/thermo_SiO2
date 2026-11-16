@@ -21,11 +21,15 @@ verbose = False
 def check_computing_node():
     """This function checks if it is in computing node."""
     hostname = read_output('hostname')
+    use_login_node = getattr(param, "use_login_node", False)  # False if not exists
     if hostname[:4] == param.server[:4].lower():
-        print('Error: Are you connected to the login node? '
-              'Since D4 vdW calculation is heavy, please connect to a computing node.')
-        sys.exit()
-
+        if use_login_node:
+            print('Warning: Are you connected to the login node? '
+                  'Since D4 vdW calculation is heavy, it is recommended to connect to a computing node.')
+        else:
+            print('Error: Are you connected to the login node? '
+                  'Since D4 vdW calculation is heavy, please connect to a computing node.')
+            sys.exit()
 
 # def get_D4_properties(atoms, functional):
 #     """This function calculations DFT-D4 vdW using dftd4 program and returns
