@@ -156,6 +156,10 @@ def get_ir_dipole():
     # =========================
     # Save spectrum
     # =========================
+    freq_max = max(freq_range)
+    freq_cut_idx = (freq_cm < freq_max + 1)
+    freq_cm = freq_cm[freq_cut_idx]
+    ir = ir[freq_cut_idx]
     np.savetxt(output_data,
                np.column_stack((freq_cm, ir)),
                header="Frequency(cm^-1)  Intensity (AU)", fmt='%.6g')
